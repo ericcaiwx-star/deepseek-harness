@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-07-26-subprocess-seam.md
-2026-07-26-subprocess-seam.md: 08963887a34a950622a3fa59f9780f8bc4e93a20
-2026-07-26-subprocess-seam.zh.md: a58820a5ee83f649df942d52a0e1ab5357dd3caa
+2026-07-26-subprocess-seam.md: 56e0449adde4399880210a7796a620dbe016d751
+2026-07-26-subprocess-seam.zh.md: d2442f0a19d452e25a8c343b93a8d72a6ec8bc1e

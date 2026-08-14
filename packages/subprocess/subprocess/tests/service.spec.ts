@@ -89,6 +89,7 @@ describe('SubprocessRuntime seam', () => {
     process.env.SECRET_KEY_BASE = 'rails'
     process.env.APIKEY = 'concat'
     process.env.PRIVATEKEY = 'concat'
+    process.env.SECRETKEY = 'concat'
     try {
       const env = scrubbedParentEnv()
       expect(env.DSH_SCRUB_PROBE).toBeUndefined()
@@ -102,8 +103,9 @@ describe('SubprocessRuntime seam', () => {
       expect(env.HOTKEY).toBe('shortcut')
       expect(env.AWS_ACCESS_KEY_ID).toBeUndefined()
       expect(env.SECRET_KEY_BASE).toBeUndefined()
-      expect(env.APIKEY).toBe('concat')
-      expect(env.PRIVATEKEY).toBe('concat')
+      expect(env.APIKEY).toBeUndefined()
+      expect(env.PRIVATEKEY).toBeUndefined()
+      expect(env.SECRETKEY).toBeUndefined()
       expect(env.PATH).toBeDefined()
     } finally {
       delete process.env.DSH_SCRUB_PROBE
@@ -119,6 +121,7 @@ describe('SubprocessRuntime seam', () => {
       delete process.env.SECRET_KEY_BASE
       delete process.env.APIKEY
       delete process.env.PRIVATEKEY
+      delete process.env.SECRETKEY
     }
   })
 })

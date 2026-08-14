@@ -39,14 +39,14 @@ export type {
  * harness's own `DEEPSEEK_API_KEY`/secrets must not leak into a spawned
  * process implicitly). The heuristic matches a name that contains an
  * underscore-separated `KEY`/`PASSWORD`/`SECRET`/`TOKEN` segment (optional
- * trailing `S`): `AWS_ACCESS_KEY_ID`, `SECRET_KEY_BASE`, and
- * `DEEPSEEK_API_KEY` drop; `KEYBOARD`, `MONKEY`, `HOTKEY`, and `SECRETARY`
- * stay. Concatenated names with no separator (`APIKEY`, `PRIVATEKEY`) stay
- * — this is not a denylist. One definition for every in-repo spawner; a
- * deliberately supplied entry survives because explicit env layers merge
- * after the scrub.
+ * trailing `S`), or one of the closed unseparated forms `APIKEY` /
+ * `PRIVATEKEY` / `SECRETKEY`: `AWS_ACCESS_KEY_ID`, `SECRET_KEY_BASE`, and
+ * `APIKEY` drop; `KEYBOARD`, `MONKEY`, `HOTKEY`, and `SECRETARY` stay.
+ * Hyphenated names are out of scope. One definition for every in-repo
+ * spawner; a deliberately supplied entry survives because explicit env
+ * layers merge after the scrub.
  */
-export const SENSITIVE_ENV_PATTERN = /(^|_)(KEY|PASSWORD|SECRET|TOKEN)S?(_|$)/i
+export const SENSITIVE_ENV_PATTERN = /(^|_)(KEY|PASSWORD|SECRET|TOKEN|APIKEY|PRIVATEKEY|SECRETKEY)S?(_|$)/i
 
 /**
  * The ambient parent environment minus credential-shaped names and minus all

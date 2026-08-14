@@ -85,6 +85,10 @@ describe('SubprocessRuntime seam', () => {
     process.env.MONKEY = 'see'
     process.env.SECRETARY = 'role'
     process.env.HOTKEY = 'shortcut'
+    process.env.AWS_ACCESS_KEY_ID = 'akia'
+    process.env.SECRET_KEY_BASE = 'rails'
+    process.env.APIKEY = 'concat'
+    process.env.PRIVATEKEY = 'concat'
     try {
       const env = scrubbedParentEnv()
       expect(env.DSH_SCRUB_PROBE).toBeUndefined()
@@ -96,6 +100,10 @@ describe('SubprocessRuntime seam', () => {
       expect(env.MONKEY).toBe('see')
       expect(env.SECRETARY).toBe('role')
       expect(env.HOTKEY).toBe('shortcut')
+      expect(env.AWS_ACCESS_KEY_ID).toBeUndefined()
+      expect(env.SECRET_KEY_BASE).toBeUndefined()
+      expect(env.APIKEY).toBe('concat')
+      expect(env.PRIVATEKEY).toBe('concat')
       expect(env.PATH).toBeDefined()
     } finally {
       delete process.env.DSH_SCRUB_PROBE
@@ -107,6 +115,10 @@ describe('SubprocessRuntime seam', () => {
       delete process.env.MONKEY
       delete process.env.SECRETARY
       delete process.env.HOTKEY
+      delete process.env.AWS_ACCESS_KEY_ID
+      delete process.env.SECRET_KEY_BASE
+      delete process.env.APIKEY
+      delete process.env.PRIVATEKEY
     }
   })
 })

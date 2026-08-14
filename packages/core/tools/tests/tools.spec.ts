@@ -2581,7 +2581,7 @@ describe('defineTool validation (the runtime-validation Agent Note, part 1)', ()
     const result = await ctx.tools.execute({ signal: testToolSignal, callId: CallId('c1'), name: 'reader', arguments: {} })
     expect(result.isError).toBe(true)
     expect(result.content[0]).toMatchObject({
-      text: 'Error: invalid arguments: missing required property "path"',
+      text: 'Error: invalid arguments for reader: missing required property "path"',
     })
   })
 
@@ -2604,12 +2604,13 @@ describe('defineTool validation (the runtime-validation Agent Note, part 1)', ()
   })
 
   it('ToolArgsError carries a stable code and the violation list', () => {
-    const err = new ToolArgsError(['missing required property "a"', '"b" must be a number'])
+    const err = new ToolArgsError('demo', ['missing required property "a"', '"b" must be a number'])
     expect(err).toBeInstanceOf(Error)
     expect(err.name).toBe('ToolArgsError')
     expect(err.code).toBe('INVALID_ARGS')
+    expect(err.toolName).toBe('demo')
     expect(err.violations).toEqual(['missing required property "a"', '"b" must be a number'])
-    expect(err.message).toBe('invalid arguments: missing required property "a"; "b" must be a number')
+    expect(err.message).toBe('invalid arguments for demo: missing required property "a"; "b" must be a number')
   })
 
   it('a schema-invalid call surfaces the structured error on the result', async () => {
@@ -2625,7 +2626,7 @@ describe('defineTool validation (the runtime-validation Agent Note, part 1)', ()
     const result = await ctx.tools.execute({ signal: testToolSignal, callId: CallId('c1'), name: 'reader', arguments: {} })
     expect(result.isError).toBe(true)
     expect(result.error).toEqual({
-      message: 'invalid arguments: missing required property "path"',
+      message: 'invalid arguments for reader: missing required property "path"',
       info: { name: 'ToolArgsError', code: 'INVALID_ARGS' },
     })
   })

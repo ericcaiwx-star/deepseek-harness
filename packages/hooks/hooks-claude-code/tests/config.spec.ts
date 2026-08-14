@@ -93,3 +93,14 @@ describe('parseClaudeCodeConfig', () => {
     })
   })
 })
+
+describe('apply config validation', () => {
+  it('rejects a non-positive or fractional defaultTimeoutMs before reading hooks.json', async () => {
+    const { apply } = await import('@deepseek-ai/dsh-hooks-claude-code')
+    const ctx = {} as never
+    for (const bad of [0, -5, 1.5, Number.NaN]) {
+      expect(() => apply(ctx, { configPath: '/unused', defaultTimeoutMs: bad }))
+        .toThrow(/hooks-claude-code: defaultTimeoutMs must be a positive integer/)
+    }
+  })
+})

@@ -37,11 +37,13 @@ export type {
 /**
  * Credential-shaped environment names are NOT forwarded to children (the
  * harness's own `DEEPSEEK_API_KEY`/secrets must not leak into a spawned
- * process implicitly). One heuristic for every in-repo spawner; a
+ * process implicitly). The heuristic matches a name whose last segment is
+ * `KEY`/`PASSWORD`/`SECRET`/`TOKEN` (optional trailing `S`), so `KEYBOARD`
+ * and `MONKEY` survive. One definition for every in-repo spawner; a
  * deliberately supplied entry survives because explicit env layers merge
  * after the scrub.
  */
-export const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
+export const SENSITIVE_ENV_PATTERN = /(^|_)(KEY|PASSWORD|SECRET|TOKEN)S?$/i
 
 /**
  * The ambient parent environment minus credential-shaped names and minus all

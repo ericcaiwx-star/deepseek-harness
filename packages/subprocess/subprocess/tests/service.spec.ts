@@ -81,6 +81,10 @@ describe('SubprocessRuntime seam', () => {
     process.env.SCRUB_PROBE_TOKEN = 'secret'
     process.env.SCRUB_PROBE_PASSWORD = 'secret'
     process.env.SCRUB_PROBE_PLAIN = 'visible'
+    process.env.KEYBOARD = 'layout'
+    process.env.MONKEY = 'see'
+    process.env.SECRETARY = 'role'
+    process.env.HOTKEY = 'shortcut'
     try {
       const env = scrubbedParentEnv()
       expect(env.DSH_SCRUB_PROBE).toBeUndefined()
@@ -88,6 +92,10 @@ describe('SubprocessRuntime seam', () => {
       expect(env.SCRUB_PROBE_TOKEN).toBeUndefined()
       expect(env.SCRUB_PROBE_PASSWORD).toBeUndefined()
       expect(env.SCRUB_PROBE_PLAIN).toBe('visible')
+      expect(env.KEYBOARD).toBe('layout')
+      expect(env.MONKEY).toBe('see')
+      expect(env.SECRETARY).toBe('role')
+      expect(env.HOTKEY).toBe('shortcut')
       expect(env.PATH).toBeDefined()
     } finally {
       delete process.env.DSH_SCRUB_PROBE
@@ -95,6 +103,10 @@ describe('SubprocessRuntime seam', () => {
       delete process.env.SCRUB_PROBE_TOKEN
       delete process.env.SCRUB_PROBE_PASSWORD
       delete process.env.SCRUB_PROBE_PLAIN
+      delete process.env.KEYBOARD
+      delete process.env.MONKEY
+      delete process.env.SECRETARY
+      delete process.env.HOTKEY
     }
   })
 })

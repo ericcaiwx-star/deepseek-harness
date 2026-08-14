@@ -194,6 +194,16 @@ export function defineCoverageCases(group: CoverageGroup): void {
       }
     })
 
+    it('rejects a non-positive or fractional per-hook timeout at load', async () => {
+      const d = dir()
+      for (const bad of [0, -5, 1.5]) {
+        const path = hooks(d, { PreToolUse: [{ hooks: [{ type: 'command', command: 'x.sh', timeout: bad }] }] })
+        const adapter = new MockAdapter([])
+        await expect(harness(path, adapter))
+          .rejects.toThrow(/hooks-claude-code: timeout must be a positive integer/)
+      }
+    })
+
     it('the stderr summary cap is plugin config (stderrSummaryMaxChars)', async () => {
       const d = dir()
       const s = sh(d, 'long.sh', '#!/usr/bin/env bash\nprintf "x%.0s" {1..600} >&2\nexit 2\n')

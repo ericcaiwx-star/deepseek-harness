@@ -2,5 +2,5 @@
 # side as of the last confirmed-consistent state. Both languages carry equal authority;
 # after editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/hooks/hooks-claude-code/README.md
-README.md: 4cb35eb0b34cb478041b5dc6246ecb1b7c466542
-README.zh.md: 328937c587e64e54ad767b88e3ba199d237d838a
+README.md: d7b7101ac484a433d6b5dc4f53480077b899dc70
+README.zh.md: 1da4a0f0806e6bcdcf2799ab5a945fa8c859a4dd

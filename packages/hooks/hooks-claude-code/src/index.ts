@@ -116,6 +116,16 @@ export function apply(ctx: Context, config: Config): void {
     ctx.logger.warn(`hooks-claude-code: could not load hook config "${config.configPath}": ${String(error)} — no hooks registered`)
     return
   }
+  // After a successful parse: a per-hook timeout of 0 takes the same
+  // fail-open path as defaultTimeoutMs: 0. Reject here so the catch above
+  // cannot swallow it into "no hooks registered".
+  for (const groups of Object.values(parsed)) {
+    for (const group of groups) {
+      for (const hook of group.hooks) {
+        if (hook.timeoutSec !== undefined) assertPositiveInteger('timeout', hook.timeoutSec)
+      }
+    }
+  }
 
   // Emit-shaped points run detached, so track their chains; disposal aborts
   // active hooks and drains continuations before resolving.

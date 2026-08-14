@@ -1,3 +1,6 @@
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseClaudeCodeConfig, substituteCommand } from '@deepseek-ai/dsh-hooks-claude-code/src/config.ts'
 
@@ -101,6 +104,19 @@ describe('apply config validation', () => {
     for (const bad of [0, -5, 1.5, Number.NaN]) {
       expect(() => apply(ctx, { configPath: '/unused', defaultTimeoutMs: bad }))
         .toThrow(/hooks-claude-code: defaultTimeoutMs must be a positive integer/)
+    }
+  })
+
+  it('rejects a non-positive or fractional per-hook timeout after parsing hooks.json', async () => {
+    const { apply } = await import('@deepseek-ai/dsh-hooks-claude-code')
+    const dir = mkdtempSync(join(tmpdir(), 'dsh-cc-hook-timeout-'))
+    for (const bad of [0, -5, 1.5]) {
+      const configPath = join(dir, `hooks-${String(bad)}.json`)
+      writeFileSync(configPath, JSON.stringify({
+        PreToolUse: [{ hooks: [{ type: 'command', command: 'x.sh', timeout: bad }] }],
+      }))
+      expect(() => apply({} as never, { configPath }))
+        .toThrow(/hooks-claude-code: timeout must be a positive integer/)
     }
   })
 })

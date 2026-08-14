@@ -1247,6 +1247,38 @@ describe('the run_code dispatch bridge', () => {
     expect((result.content[0] as { text: string }).text).toContain('invalid description')
   })
 
+  it('names the tool so a missing run_code.description differs from a missing bash.description', async () => {
+    const { ctx } = await setup({ mode: 'both' })
+    ctx.tools.register(defineContentToolFixture({
+      name: 'bash',
+      description: 'run a command',
+      parameters: {
+        command: { type: 'string', required: true },
+        description: { type: 'string', required: true },
+      },
+      async execute() {
+        return [{ type: 'text', text: 'ran' }]
+      },
+    }))
+
+    const runCodeResult = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('c-run'),
+      name: RUN_CODE_NAME,
+      arguments: { code: 'return 1' },
+    })
+    const bashResult = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('c-bash'),
+      name: 'bash',
+      arguments: { command: 'true' },
+    })
+
+    expect(runCodeResult.error?.message).toBe('invalid arguments for run_code: missing required property "description"')
+    expect(bashResult.error?.message).toBe('invalid arguments for bash: missing required property "description"')
+    expect(runCodeResult.error?.message).not.toBe(bashResult.error?.message)
+  })
+
   it.each([
     ['logs only', { logs: ['printed'] }, 'printed'],
     ['result only', { logs: [], value: 'returned' }, 'returned'],

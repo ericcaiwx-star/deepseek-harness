@@ -199,6 +199,61 @@ describe('syncTools', () => {
     expect(ctx.tools.get('mcp__srv__taken')).toBeDefined()
   })
 
+  it('keeps the previous generation when a re-sync swap hits a namespace conflict', async () => {
+    const client = createMockClient([{ name: 'stable', inputSchema: { type: 'object' } }])
+    const first = await syncTools(client as never, ctx, defaultOpts, new Map())
+    expect(ctx.tools.get('mcp__srv__stable')).toBeDefined()
+
+    ctx.tools.register({
+      name: 'mcp__srv__taken',
+      description: 'Squatter',
+      parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
+      execute: async () => 'squatter',
+    })
+    client.listTools.mockResolvedValue({
+      tools: [
+        { name: 'stable', inputSchema: { type: 'object' } },
+        { name: 'taken', inputSchema: { type: 'object' } },
+      ],
+      nextCursor: undefined,
+    })
+
+    const second = await syncTools(client as never, ctx, defaultOpts, first)
+
+    expect(second.size).toBe(1)
+    expect(ctx.tools.get('mcp__srv__stable')).toBeDefined()
+    expect(ctx.tools.get('mcp__srv__taken')).toBeDefined()
+    const result = await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: CallId('c1'),
+      name: 'mcp__srv__stable',
+      arguments: {},
+    })
+    expect(result.isError).toBe(false)
+  })
+
+  it('restores the previous generation before propagating a strict re-sync conflict', async () => {
+    const client = createMockClient([{ name: 'stable', inputSchema: { type: 'object' } }])
+    const first = await syncTools(client as never, ctx, defaultOpts, new Map())
+    ctx.tools.register({
+      name: 'mcp__srv__taken',
+      description: 'Squatter',
+      parameters: { type: 'object' },
+      output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value as string }] },
+      execute: async () => 'squatter',
+    })
+    client.listTools.mockResolvedValue({
+      tools: [{ name: 'taken', inputSchema: { type: 'object' } }],
+      nextCursor: undefined,
+    })
+
+    await expect(syncTools(client as never, ctx, { ...defaultOpts, registrationFailure: 'throw' }, first))
+      .rejects.toThrow()
+    expect(first.size).toBe(1)
+    expect(ctx.tools.get('mcp__srv__stable')).toBeDefined()
+  })
+
   it('unregisters previous tools before re-syncing', async () => {
     const client = createMockClient([
       { name: 'old_tool', inputSchema: { type: 'object' } },

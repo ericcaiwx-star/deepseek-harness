@@ -32,6 +32,9 @@ export interface ToolBridgeOptions {
 /** State for one sync generation: the current set of disposers keyed by public name. */
 export type ToolDisposers = Map<string, () => void>
 
+/** Definitions that produced a successful disposer map, so a failed swap can restore them. */
+const definitionsByGeneration = new WeakMap<ToolDisposers, Map<string, ToolDefinition>>()
+
 /** Canonical MCP result exposed to Code Mode without discarding protocol blocks. */
 export type McpResult<Structured extends JsonValue = JsonValue> = {
   content: JsonValue[]
@@ -112,16 +115,19 @@ export function publicToolName(serverName: string, rawName: string): string {
  *    leaves the previous generation registered untouched.
  * 2. Swap: dispose the previous generation, register the new one. A registry
  *    conflict here can only mean a foreign registration squats on this
- *    server's `mcp__<serverName>__` namespace — the partial generation is
- *    rolled back (zero tools from this server) and logged. Initial strict
- *    synchronization may propagate the conflict so its parent transaction
- *    rejects; ordinary clients and later re-syncs return an empty map.
+ *    server's `mcp__<serverName>__` namespace — the partial new generation is
+ *    rolled back and the previous generation is re-registered when one
+ *    existed. An initial sync (empty previous) still ends with zero tools
+ *    from this server. Initial strict synchronization may propagate the
+ *    conflict so its parent transaction rejects; ordinary clients and later
+ *    re-syncs return the restored previous map (or empty when there was none).
  *
  * @param client - Connected MCP Client instance used to list and call tools.
  * @param ctx - Cordis context providing the `tools` service for registration.
  * @param opts - Bridge options: server namespace and per-call timeout.
  * @param previous - Disposer map from the prior sync generation; disposed
- *   during the swap phase (only after the fetch phase succeeded).
+ *   during the swap phase (only after the fetch phase succeeded). A failed
+ *   swap re-registers into this same map when definitions were remembered.
  * @returns A map of registered public tool names to their unregister
  *   disposers — the exact set of live registrations owned by this server.
  */
@@ -163,14 +169,38 @@ export async function syncTools(
     }
   } catch (error) {
     // A conflict on an `mcp__<serverName>__`-qualified name means a foreign
-    // registration occupies this server's namespace. Roll back so the model
-    // sees either the full generation or none of it — never a partial set.
+    // registration occupies this server's namespace. Drop the partial new
+    // set, then put the previous generation back so a mid-session re-sync
+    // cannot empty the server's tools.
     for (const dispose of disposers.values()) dispose()
-    ctx.logger.error(`mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`)
+    const restored = restorePreviousGeneration(ctx, previous)
+    ctx.logger.error(
+      restored.size > 0
+        ? `mcp-client(${opts.serverName}): tool registration failed, previous generation restored: ${String(error)}`
+        : `mcp-client(${opts.serverName}): tool registration failed, no tools registered: ${String(error)}`,
+    )
     if (opts.registrationFailure === 'throw') throw error
-    return new Map()
+    return restored
   }
+  definitionsByGeneration.set(disposers, definitions)
   return disposers
+}
+
+/**
+ * Re-register the definitions that produced `previous` after a failed swap
+ * already disposed those registrations. Writes into `previous` so a caller
+ * that still holds that map (including a `throw` path that never assigns the
+ * return value) keeps disposing the live generation. An initial sync has no
+ * remembered definitions and returns an empty map.
+ */
+function restorePreviousGeneration(ctx: Context, previous: ToolDisposers): ToolDisposers {
+  const definitions = definitionsByGeneration.get(previous)
+  if (definitions === undefined || definitions.size === 0) return new Map()
+  previous.clear()
+  for (const [publicName, definition] of definitions) {
+    previous.set(publicName, ctx.tools.register(definition))
+  }
+  return previous
 }
 
 /**

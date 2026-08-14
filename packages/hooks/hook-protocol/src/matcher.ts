@@ -45,9 +45,11 @@ export function matcherDiagnostic(matcher: string | undefined, mode: MatcherMode
 
 /**
  * Whether `matcher` selects `query` under the given dialect. Claude literal
- * patterns exact-match pipe-separated alternatives; all other patterns are
- * unanchored regexes. Invalid regexes return `false` rather than throwing;
- * bridge config parsers surface them through {@link matcherDiagnostic} before use.
+ * patterns case-insensitively exact-match pipe-separated alternatives (so a
+ * Claude Code `Bash` matcher selects the harness `bash` tool); all other
+ * patterns are unanchored regexes. Invalid regexes return `false` rather than
+ * throwing; bridge config parsers surface them through {@link matcherDiagnostic}
+ * before use.
  * @param matcher - the configured pattern; absent/empty/`'*'` are the match-all sentinels.
  * @param query - the candidate value (a tool name, a session source, …).
  * @param mode - the dialect deciding literal-vs-regex interpretation of the pattern.
@@ -59,7 +61,8 @@ export function matchesMatcher(matcher: string | undefined, query: string, mode:
   // matcher is a non-empty string past the match-all guard.
   const pattern = matcher as string
   if (mode === 'claude-code' && CLAUDE_LITERAL.test(pattern)) {
-    return pattern.split('|').includes(query)
+    const needle = query.toLowerCase()
+    return pattern.split('|').some(alt => alt.toLowerCase() === needle)
   }
   return compileRegex(pattern)?.test(query) ?? false
 }

@@ -26,6 +26,14 @@ describe('matchesMatcher — claude dialect (literal-or-regex)', () => {
     expect(matchesMatcher('Edit|Write', 'EditFile', 'claude-code')).toBe(false)
   })
 
+  it('Claude literals match DSH lowercase tool names case-insensitively', () => {
+    // Claude Code hook configs use PascalCase tool names; this harness registers bash/read/…
+    expect(matchesMatcher('Bash', 'bash', 'claude-code')).toBe(true)
+    expect(matchesMatcher('Read|Write', 'read', 'claude-code')).toBe(true)
+    expect(matchesMatcher('Bash', 'BashOutput', 'claude-code')).toBe(false)
+    expect(matchesMatcher('Bash', 'dash', 'claude-code')).toBe(false)
+  })
+
   it('a non-word pattern falls through to regex (unanchored)', () => {
     expect(matchesMatcher('^Bash$', 'Bash', 'claude-code')).toBe(true)
     expect(matchesMatcher('Bash.*', 'BashOutput', 'claude-code')).toBe(true)

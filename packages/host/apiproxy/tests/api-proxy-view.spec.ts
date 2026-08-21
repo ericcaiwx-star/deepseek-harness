@@ -285,6 +285,109 @@ describe('mux live view computation', () => {
     expect(page.map(event => event.seq)).toEqual(page.map((_event, index) => third.seq + index))
   })
 
+  it('omits interior settled assistant/chunk events and keeps the in-progress stream', async () => {
+    const { ctx } = await harness()
+    const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+    const session = ctx.sessions.create()
+    ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+    session.append('turn/start', { turn: 1 })
+    appendUserText(session, 'prompt')
+    const chunkSeqs: number[] = []
+    chunkSeqs.push(session.append('assistant/chunk', {
+      turn: 1, step: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' },
+    }).seq)
+    for (let i = 0; i < 40; i++) {
+      chunkSeqs.push(session.append('assistant/chunk', {
+        turn: 1, step: 1, chunk: { type: 'text-delta', index: 0, text: `p${String(i)}` },
+      }).seq)
+    }
+    const settled = session.append('assistant/message', {
+      turn: 1,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'settled reply' }],
+        source: { kind: 'model', provider: 'p', model: 'm' },
+      }),
+    }, { surfaceOp: 'append', sourceEventSeqs: chunkSeqs })
+    const usageChunk = session.append('assistant/chunk', {
+      turn: 1, step: 1, chunk: { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } },
+    })
+    session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    session.append('turn/start', { turn: 2 })
+    appendUserText(session, 'follow-up')
+    const liveFirst = session.append('assistant/chunk', {
+      turn: 2, step: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' },
+    })
+    const liveDelta = session.append('assistant/chunk', {
+      turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: 'partial' },
+    })
+
+    const response = await api.sessions.history({
+      rpcId: RpcId('t-hist-chunks'),
+      payload: { sessionId: session.id, maxMessages: 10 },
+    })
+    if (!response.result.ok) throw new Error('unreachable')
+    const page = response.result.value.events.map(entry => entry.event)
+    expect(page.some(event => event.seq === settled.seq && event.type === 'assistant/message')).toBe(true)
+    expect(page.filter(event => event.type === 'assistant/chunk' && event.data.turn === 1).map(event => event.seq))
+      .toEqual([usageChunk.seq])
+    expect(page.filter(event => event.type === 'assistant/chunk' && event.data.turn === 2).map(event => event.seq))
+      .toEqual([liveFirst.seq, liveDelta.seq])
+    expect(page[0]?.seq).toBe(session.events[0]?.seq)
+    expect(page.at(-1)?.seq).toBe(liveDelta.seq)
+  })
+
+  it('keeps the raw-cut head chunk so loadOlder beforeSeq still names the group start', async () => {
+    const { ctx } = await harness()
+    const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+    const session = ctx.sessions.create()
+    ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+    appendUserText(session, 'older')
+    appendAssistantText(session, 'older reply', 1)
+    session.append('turn/start', { turn: 2 })
+    const laterUser = appendUserText(session, 'later')
+    const chunkSeqs: number[] = []
+    const firstChunk = session.append('assistant/chunk', {
+      turn: 2, step: 1, chunk: { type: 'block-start', index: 0, blockType: 'text' },
+    })
+    chunkSeqs.push(firstChunk.seq)
+    for (let i = 0; i < 12; i++) {
+      chunkSeqs.push(session.append('assistant/chunk', {
+        turn: 2, step: 1, chunk: { type: 'text-delta', index: 0, text: `c${String(i)}` },
+      }).seq)
+    }
+    session.append('assistant/message', {
+      turn: 2,
+      step: 1,
+      message: createMessage({
+        role: 'assistant',
+        content: [{ type: 'text', text: 'later reply' }],
+        source: { kind: 'model', provider: 'p', model: 'm' },
+      }),
+    }, { surfaceOp: 'append', sourceEventSeqs: chunkSeqs })
+
+    const tail = await api.sessions.history({
+      rpcId: RpcId('t-hist-head'),
+      payload: { sessionId: session.id, maxMessages: 1 },
+    })
+    if (!tail.result.ok) throw new Error('unreachable')
+    const tailPage = tail.result.value.events.map(entry => entry.event)
+    expect(tail.result.value.hasMore).toBe(true)
+    expect(tailPage[0]?.seq).toBe(firstChunk.seq)
+    expect(tailPage.filter(event => event.type === 'assistant/chunk').map(event => event.seq)).toEqual([firstChunk.seq])
+    expect(laterUser.seq).toBeLessThan(firstChunk.seq)
+
+    const older = await api.sessions.history({
+      rpcId: RpcId('t-hist-older'),
+      payload: { sessionId: session.id, beforeSeq: tailPage[0]!.seq, maxMessages: 2 },
+    })
+    if (!older.result.ok) throw new Error('unreachable')
+    const olderPage = older.result.value.events.map(entry => entry.event)
+    expect(olderPage.some(event => event.seq === laterUser.seq)).toBe(true)
+    expect(olderPage.filter(event => event.type === 'assistant/chunk')).toHaveLength(0)
+  })
+
   it('paginates a message with many provenance sources without variadic argument expansion', async () => {
     const { ctx } = await harness()
     const api = createApiProxy(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
@@ -317,7 +420,7 @@ describe('mux live view computation', () => {
         payload: { sessionId: session.id, maxMessages: 1 },
       })
       if (!response.result.ok) throw new Error('unreachable')
-      expect(response.result.value.events.map(entry => entry.event.seq)).toEqual([...sources, message.seq])
+      expect(response.result.value.events.map(entry => entry.event.seq)).toEqual([sources[0], message.seq])
       expect(response.result.value.hasMore).toBe(true)
     } finally {
       min.mockRestore()

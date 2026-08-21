@@ -682,9 +682,10 @@ export class Session implements SessionFace {
 
   /** Land a live session/event (open/repair in flight -> buffer; overlapping seq -> drop;
    *  a seq gap -> buffer + tail-page repull instead of appending a hole (a gap is an
-   *  expected reconnect-window artifact, repaired by refetch). The window stays one contiguous
-   *  raw range, which lets Conversation Definitions correlate every recorded event between its
-   *  ends and lets a compaction checkpoint resolve its cited summary event. */
+   *  expected reconnect-window artifact, repaired by refetch). The window's first and last
+   *  seqs name one host raw cut (interior settled `assistant/chunk` events may be
+   *  absent); Conversation Definitions correlate the events they receive, and a
+   *  compaction checkpoint still resolves its cited summary when that record is on the page. */
   private acceptLiveEvent(event: SessionEvent, view?: ToolEventView): void {
     if (this.openState === 'loading' || this.stitching) {
       this.liveBuffer.push({ event, view })

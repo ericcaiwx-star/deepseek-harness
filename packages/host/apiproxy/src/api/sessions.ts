@@ -278,11 +278,15 @@ export interface SessionsApi {
 
   /**
    * Reads a window of history events; page boundaries align to append-origin message
-   * boundaries: one page = all raw events owned by a whole number of such messages (including
-   * their chunk / tool events), never cut mid-message. Model-only replacement copies consume no
-   * `maxMessages`, so a compaction's `compaction/summary` record stays on the page of its replacement. The tail
-   * page (beforeSeq absent) additionally carries the in-flight
-   * partial — chunk events already emitted for the last unfinalized message.
+   * boundaries: the raw cut is every event owned by a whole number of such messages
+   * (including their chunk / tool events), never mid-message. The served page then
+   * omits interior `assistant/chunk` events whose append-origin `assistant/message`
+   * is already on the page; the first and last events of the raw cut stay, so
+   * `beforeSeq` and the live tail still name that range. Model-only replacement
+   * copies consume no `maxMessages`, so a compaction's `compaction/summary` record
+   * stays on the page of its replacement. The tail page (beforeSeq absent)
+   * additionally carries the in-flight partial — chunk events already emitted for
+   * the last unfinalized message.
    * Each entry pairs the raw SessionEvent with the host-computed view (tool events whose
    * presenter produced one, evaluated against the registry at pagination time); the client
    * rebuilds the surface from the events with the shared fold.

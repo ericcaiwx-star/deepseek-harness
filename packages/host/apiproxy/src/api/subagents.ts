@@ -76,8 +76,10 @@ export interface SubagentsApi {
 
   /**
    * Reads one healthy catalog child's transcript — the in-memory snapshot of
-   * a live child, the persisted log of a cold one — with ordinary
-   * message-aligned pagination and render intents, without Agent activation.
+   * a live child, the persisted log of a cold one — with the same
+   * message-aligned pagination as `session.history` (settled interior
+   * `assistant/chunk` events omitted) and render intents, without Agent
+   * activation.
    */
   history(
     request: RpcRequest<SubagentAddress & { beforeSeq?: number; maxMessages?: number }>,

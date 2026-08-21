@@ -227,11 +227,12 @@ function isAborted(signal: AbortSignal): boolean {
  * Message-boundary pagination: count maxMessages append-origin messages
  * backwards from the window tail. Replacement copies never entered the
  * conversation a reader sees — they restate a shadowed range for the model
- * alone — so they consume no quota; the page stays one contiguous raw range,
+ * alone — so they consume no quota; the cut stays one contiguous raw range,
  * which keeps a compaction's log-only `compaction/summary` record on the same page as its
  * replacement. The cut is the starting seq of the oldest message group (chunks
  * group via sourceEventSeqs — never cut mid-message). The tail page naturally
- * includes the in-progress partial.
+ * includes the in-progress partial. {@link omitSettledStreamingChunks} then
+ * drops interior settled `assistant/chunk` events from the served page.
  */
 function paginate(
   events: readonly SessionEvent[],
@@ -259,6 +260,38 @@ function paginate(
   }
   const page = window.filter(event => event.seq >= cut)
   return { events: page, hasMore: cut > 0 }
+}
+
+/**
+ * Drop `assistant/chunk` events whose step already has an append-origin
+ * `assistant/message` on this page and whose seq is before that message.
+ * The conversation assembler rebuilds settled steps from the message; the
+ * streaming prefix is redundant and dominates page size on coding turns.
+ * In-progress steps (no final message yet) keep every chunk. The first and
+ * last events of the raw cut stay so `beforeSeq` and live tail-seq alignment
+ * still name the same raw range.
+ */
+function omitSettledStreamingChunks(events: readonly SessionEvent[]): SessionEvent[] {
+  if (events.length === 0) return []
+  const settledAt = new Map<string, number>()
+  for (const event of events) {
+    if (event.type !== 'assistant/message' || !isAppendSurfaceEvent(event)) continue
+    const key = `${String(event.data.turn)}:${String(event.data.step)}`
+    const previous = settledAt.get(key)
+    if (previous === undefined || event.seq < previous) settledAt.set(key, event.seq)
+  }
+  if (settledAt.size === 0) return [...events]
+  const head = events[0]
+  const tail = events[events.length - 1]
+  if (head === undefined || tail === undefined) return [...events]
+  const headSeq = head.seq
+  const tailSeq = tail.seq
+  return events.filter((event) => {
+    if (event.seq === headSeq || event.seq === tailSeq) return true
+    if (event.type !== 'assistant/chunk') return true
+    const messageSeq = settledAt.get(`${String(event.data.turn)}:${String(event.data.step)}`)
+    return messageSeq === undefined || event.seq >= messageSeq
+  })
 }
 
 /** Wrap an ok result echoing the request's rpcId. */
@@ -761,9 +794,10 @@ function historyPage(
   scope?: ScopeKey,
 ): { events: HistoryEntry[]; hasMore: boolean } {
   const page = paginate(events, beforeSeq, maxMessages ?? DEFAULT_MAX_MESSAGES)
+  const served = omitSettledStreamingChunks(page.events)
   return {
-    events: page.events.map((event) => {
-      const view = viewFor(ctx, event, callId => backscanArgs(page.events, callId), scope)
+    events: served.map((event) => {
+      const view = viewFor(ctx, event, callId => backscanArgs(served, callId), scope)
       return { event, ...view === undefined ? {} : { view } }
     }),
     hasMore: page.hasMore,

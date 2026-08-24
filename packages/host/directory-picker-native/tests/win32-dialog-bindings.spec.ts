@@ -189,6 +189,16 @@ describe('loadWin32DialogBindings over the fake COM world', () => {
     expect(runFolderDialog(bindings, 'Pick', vi.fn())).toBe('C:\\fixture\\安卓开发')
   })
 
+  it('reads a UTF-16 path with another BMP zero low byte and a surrogate low byte (U+0100, U+1F000)', async () => {
+    // Ā = U+0100 → 00 01; 🀀 = U+1F000 → D8 3C DC 00 (low surrogate DC00 has low byte 0).
+    // Either form must not terminate before the full UTF-16 NUL pair.
+    const path = 'C:\\Ā区\\🀀-workspace'
+    const world = comWorld({ path })
+    installFakeKoffi(world)
+    const bindings = await (await loadBindingsModule()).loadWin32DialogBindings()
+    expect(runFolderDialog(bindings, 'Pick', vi.fn())).toBe(path)
+  })
+
   it('maps dismissal and the S_FALSE CoInitializeEx', async () => {
     const world = comWorld({ showHr: HRESULT_CANCELLED, coInitHr: 1 })
     installFakeKoffi(world)

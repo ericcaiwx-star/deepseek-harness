@@ -135,9 +135,9 @@ export function apply(ctx: Context, config: Config = {}): void {
         text: renderSkillContent({
           name: value.name,
           provider: value.provider,
-          resourceBase: value.resourceBase,
+          ...value.resourceBase !== undefined ? { resourceBase: value.resourceBase } : {},
           content: value.content,
-          companionPath: value.path,
+          ...value.path !== undefined ? { companionPath: value.path } : {},
         }),
       }],
     },

@@ -160,26 +160,41 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
+/** Fields `renderSkillContent` reads, plus an optional companion path. */
+export type SkillContentRenderInput = Pick<
+  SkillDefinition,
+  'name' | 'provider' | 'resourceBase' | 'content'
+> & {
+  /**
+   * Relative file under a directory `resourceBase`. Distinct from
+   * {@link SkillDefinition.path}, which is the on-disk SKILL.md path.
+   */
+  readonly companionPath?: string
+}
+
 /**
- * Render one loaded skill for the model. The output is shared verbatim by the
- * `skill` tool result and the user-explicit invocation injection, so the model
- * sees one canonical `<skill_content>` shape on both paths. The name rides an
- * escaped attribute; the body is embedded verbatim (skills are trusted local
- * content, and user-supplied invocation text stays outside this wrapper).
- * @param skill - name, provider, optional resource base, and body to render.
+ * Render one loaded skill or companion file for the model. The output is shared
+ * verbatim by the `skill` tool result and the user-explicit invocation
+ * injection, so the model sees one canonical `<skill_content>` shape on both
+ * paths. The name (and companion path, when present) ride escaped attributes;
+ * the body is embedded verbatim (skills are trusted local content, and
+ * user-supplied invocation text stays outside this wrapper).
+ * @param skill - name, provider, optional resource base, optional companion path, and body to render.
  * @returns the complete model-facing `<skill_content>` block.
  */
-export function renderSkillContent(skill: Pick<SkillDefinition, 'name' | 'provider' | 'resourceBase' | 'content'>): string {
+export function renderSkillContent(skill: SkillContentRenderInput): string {
   const resourceHint = renderResourceHint(skill)
+  const pathAttr = skill.companionPath === undefined ? '' : ` path="${escapeAttr(skill.companionPath)}"`
+  const bodyTag = skill.companionPath === undefined ? 'skill_instructions' : 'skill_file'
   return [
-    `<skill_content name="${escapeAttr(skill.name)}">`,
+    `<skill_content name="${escapeAttr(skill.name)}"${pathAttr}>`,
     '<skill_resources>',
     ...resourceHint,
     '</skill_resources>',
     '',
-    '<skill_instructions>',
+    `<${bodyTag}>`,
     skill.content,
-    '</skill_instructions>',
+    `</${bodyTag}>`,
     '</skill_content>',
   ].join('\n')
 }
@@ -196,7 +211,7 @@ function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceB
     case 'directory':
       return [
         `Base directory for this skill: ${escapeText(base.path)}`,
-        'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
+        'To load a file this skill names, call `skill` again with the same name and that relative path. Do not read or cat the path against the session workspace.',
       ]
     case 'url':
       return [

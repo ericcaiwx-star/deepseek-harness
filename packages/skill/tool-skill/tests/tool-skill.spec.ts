@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { link, mkdir, symlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { Context } from '@deepseek-ai/cordis'
@@ -176,6 +176,12 @@ describe('dsh-tool-skill', () => {
       kind: 'read',
       rawInput: 'project-skill',
     })
+    expect(ctx.tools.get('skill')?.presentCall?.({ name: 'project-skill', path: 'references/notes.md' })).toEqual({
+      card: 'generic',
+      title: 'Load skill project-skill references/notes.md',
+      kind: 'read',
+      rawInput: 'project-skill:references/notes.md',
+    })
     await fiber.dispose()
     expect(ctx.tools.schemas()).toEqual([])
     expect(await composePrefix(ctx, '/workspace')).toEqual([])
@@ -286,7 +292,7 @@ describe('dsh-tool-skill', () => {
             '- `z-skill`: Long description Long description Long descript...',
             '</available_skills>',
             '',
-            "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+            "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded. A later `skill` call with the same name and a relative `path` loads one file under that skill's directory.",
             'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
             '</system-reminder>',
           ].join('\n'),
@@ -755,6 +761,7 @@ describe('dsh-tool-skill', () => {
     await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
 
     await expect(ctx.plugin(toolSkill, { catalogDescriptionMaxLength: 2 })).rejects.toThrow('greater than or equal to 3')
+    await expect(ctx.plugin(toolSkill, { companionMaxBytes: 0 })).rejects.toThrow('companionMaxBytes')
   })
 
   it('loads a skill for the calling agent cwd', async () => {
@@ -787,7 +794,7 @@ describe('dsh-tool-skill', () => {
       '<skill_content name="project-skill">',
       '<skill_resources>',
       `Base directory for this skill: ${join(project, '.dsh/skills/project-skill')}`,
-      'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
+      'To load a file this skill names, call `skill` again with the same name and that relative path. Do not read or cat the path against the session workspace.',
       '</skill_resources>',
       '',
       '<skill_instructions>',
@@ -952,6 +959,167 @@ describe('dsh-tool-skill', () => {
     expect(vanishedBlock.text).toContain('skill "vanishing-skill" is unknown or no longer available')
   })
 })
+
+describe('skill companion path', () => {
+  async function companionHarness(name: string): Promise<{
+    ctx: Context
+    project: string
+    skillDir: string
+    agent: Agent
+  }> {
+    const home = await tempDir(`${name}-home`)
+    const project = await tempDir(`${name}-project`)
+    await mkdir(join(project, '.git'), { recursive: true })
+    const skillDir = join(project, '.dsh/skills/project-skill')
+    await writeSkill(join(project, '.dsh/skills'), 'project-skill', 'Project skill', 'Read references/notes.md.')
+    await mkdir(join(skillDir, 'references'), { recursive: true })
+    await writeFile(join(skillDir, 'references/notes.md'), 'COMPANION_OK\n')
+    const ctx = await setup(home)
+    const agent = { session: { header: { cwd: project } } } as never
+    return { ctx, project, skillDir, agent }
+  }
+
+  async function loadCompanion(
+    ctx: Context,
+    agent: Agent,
+    args: { name: string; path?: string },
+  ) {
+    return await ctx.tools.execute({
+      signal: testToolSignal,
+      callId: ToolCallId('companion'),
+      name: 'skill',
+      arguments: args,
+      agent,
+    })
+  }
+
+  it('loads a referenced file under the skill directory', async () => {
+    const { ctx, project, agent } = await companionHarness('companion-ok')
+    const result = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references/notes.md' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected companion success')
+    expect(result.value).toEqual({
+      name: 'project-skill',
+      provider: 'filesystem',
+      resourceBase: { kind: 'directory', path: join(project, '.dsh/skills/project-skill') },
+      path: 'references/notes.md',
+      content: 'COMPANION_OK\n',
+    })
+    const block = result.content[0]
+    if (block?.type !== 'text') throw new Error('expected text skill result')
+    expect(block.text).toContain('<skill_content name="project-skill" path="references/notes.md">')
+    expect(block.text).toContain('<skill_file>\nCOMPANION_OK\n\n</skill_file>')
+  })
+
+  it('rejects escapes, missing files, directories, and non-directory skills', async () => {
+    const { ctx, skillDir, agent } = await companionHarness('companion-reject')
+    ctx.skills.register({
+      name: 'opaque-skill',
+      description: 'Opaque skill',
+      source: 'runtime',
+      provider: 'runtime',
+      resourceBase: { kind: 'opaque', description: 'runtime memory' },
+      content: 'Opaque instructions.',
+    })
+
+    const parent = await loadCompanion(ctx, agent, { name: 'project-skill', path: '../other.md' })
+    const absolute = await loadCompanion(ctx, agent, { name: 'project-skill', path: skillDir })
+    const drive = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'C:/Windows/x.md' })
+    const dot = await loadCompanion(ctx, agent, { name: 'project-skill', path: '.' })
+    const empty = await loadCompanion(ctx, agent, { name: 'project-skill', path: '   ' })
+    const missing = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references/missing.md' })
+    const directory = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references' })
+    const opaque = await loadCompanion(ctx, agent, { name: 'opaque-skill', path: 'references/notes.md' })
+
+    expect(parent.isError).toBe(true)
+    expect(absolute.isError).toBe(true)
+    expect(drive.isError).toBe(true)
+    expect(dot.isError).toBe(true)
+    expect(empty.isError).toBe(true)
+    expect(missing.isError).toBe(true)
+    expect(directory.isError).toBe(true)
+    expect(opaque.isError).toBe(true)
+    expect(textOf(parent)).toContain('must be a relative file under the skill directory')
+    expect(textOf(absolute)).toContain('must be a relative file under the skill directory')
+    expect(textOf(drive)).toContain('must be a relative file under the skill directory')
+    expect(textOf(dot)).toContain('must be a relative file under the skill directory')
+    expect(textOf(empty)).toContain('skill companion path is empty')
+    expect(textOf(missing)).toContain('was not found')
+    expect(textOf(directory)).toContain('is not a file')
+    expect(textOf(opaque)).toContain('has no directory resource base')
+  })
+
+  it('rejects a companion larger than companionMaxBytes', async () => {
+    const home = await tempDir('companion-size-home')
+    const project = await tempDir('companion-size-project')
+    await mkdir(join(project, '.git'), { recursive: true })
+    const skillDir = join(project, '.dsh/skills/project-skill')
+    await writeSkill(join(project, '.dsh/skills'), 'project-skill', 'Project skill', 'body')
+    await mkdir(join(skillDir, 'references'), { recursive: true })
+    await writeFile(join(skillDir, 'references/huge.md'), 'x'.repeat(9))
+    const ctx = await setup(home, { companionMaxBytes: 8 })
+    const result = await loadCompanion(ctx, { session: { header: { cwd: project } } } as never, {
+      name: 'project-skill',
+      path: 'references/huge.md',
+    })
+    expect(result.isError).toBe(true)
+    expect(textOf(result)).toContain('exceeds 8 bytes')
+  })
+
+  it('rejects a symlink into a sibling skill and a hardlink alias', async () => {
+    const { ctx, project, skillDir, agent } = await companionHarness('companion-link')
+    await writeSkill(join(project, '.dsh/skills'), 'other-skill', 'Other skill', 'SIBLING_SECRET\n')
+    try {
+      await symlink(join(project, '.dsh/skills/other-skill/SKILL.md'), join(skillDir, 'references/link.md'))
+    } catch (error) {
+      // Privilege-denied symlink creation is a host limit, not a containment miss.
+      if (!isUnavailableLink(error)) throw error
+    }
+    await link(join(project, '.dsh/skills/other-skill/SKILL.md'), join(skillDir, 'references/hard.md'))
+
+    const hard = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references/hard.md' })
+    expect(hard.isError).toBe(true)
+    expect(textOf(hard)).toContain('escapes the skill directory')
+    try {
+      await import('node:fs/promises').then(fs => fs.lstat(join(skillDir, 'references/link.md')))
+    } catch (error) {
+      if (!isNotFound(error)) throw error
+      return
+    }
+    const linked = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references/link.md' })
+    expect(linked.isError).toBe(true)
+    expect(textOf(linked)).toContain('escapes the skill directory')
+  })
+
+  it('loads a symlink that stays inside the skill directory', async () => {
+    const { ctx, skillDir, agent } = await companionHarness('companion-inner-link')
+    try {
+      await symlink(join(skillDir, 'references/notes.md'), join(skillDir, 'references/alias.md'))
+    } catch (error) {
+      if (!isUnavailableLink(error)) throw error
+      return
+    }
+    const result = await loadCompanion(ctx, agent, { name: 'project-skill', path: 'references/alias.md' })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error('expected inner symlink success')
+    expect(result.value).toMatchObject({ path: 'references/alias.md', content: 'COMPANION_OK\n' })
+  })
+})
+
+function textOf(result: { content: readonly { type: string; text?: string }[] }): string {
+  const block = result.content[0]
+  if (block?.type !== 'text' || block.text === undefined) throw new Error('expected text tool result')
+  return block.text
+}
+
+function isUnavailableLink(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error
+    && (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'ENOTSUP')
+}
+
+function isNotFound(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
+}
 
 describe('user-explicit invocation injection', () => {
   async function writePolicySkill(root: string, name: string, description: string, policy: string, body: string): Promise<void> {

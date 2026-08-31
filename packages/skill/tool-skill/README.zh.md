@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-agent（智能体）可以在会话期间发现并加载 skill（技能）：在首次请求前，它们会收到一份持久目录，列出每个可用 skill 的名称与有长度上限的描述，并可通过 `skill` 加载工具按名称加载任一列出 skill 的完整指令。用户也可以用 `/name` token 直接调用某个 skill，把该 skill 的指令注入当轮次。目录保持最新：成员关系、描述或可见性变化会追加完整的替换目录，被删除的 skill 会被显式停用。当 agent 需要加载 skill 时，请把它与 skill 注册表（以及至少一个提供方）一起挂载；它唯一的配置项限制目录描述长度。
+agent（智能体）可以在会话期间发现并加载 skill（技能）：在首次请求前，它们会收到一份持久目录，列出每个可用 skill 的名称与有长度上限的描述，并可通过 `skill` 加载工具按名称加载任一列出 skill 的完整指令，或该 skill 目录下的单个文件。用户也可以用 `/name` token 直接调用某个 skill，把该 skill 的指令注入当轮次。目录保持最新：成员关系、描述或可见性变化会追加完整的替换目录，被删除的 skill 会被显式停用。当 agent 需要加载 skill 时，请把它与 skill 注册表（以及至少一个提供方）一起挂载；配置项限制目录描述长度与配套文件大小。
 
 ## 目录
 
@@ -33,7 +33,7 @@ agent（智能体）可以在会话期间发现并加载 skill（技能）：在
 
 ### 挂载与配置
 
-与 skill 注册表和至少一个提供方一起加载该插件。唯一配置项限制目录中渲染的规范化描述长度。
+与 skill 注册表和至少一个提供方一起加载该插件。配置项限制目录中渲染的规范化描述长度，以及单个配套文件的字节长度。
 
 ```yaml
 - name: '@deepseek-ai/dsh-skill'
@@ -44,19 +44,20 @@ agent（智能体）可以在会话期间发现并加载 skill（技能）：在
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `catalogDescriptionMaxLength` | `500` | 会话目录中渲染的规范化描述最大长度；最小为 3 |
+| `companionMaxBytes` | `256000` | 用 `path` 加载的单个配套文件的最大 UTF-8 字节长度；最小为 1 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-skill)是每个受支持字段的穷尽式真源。
 
 ### 模型得到什么
 
 - **会话目录。** 当存在模型可调用 skill 且 `skill` 工具可见时，agent 会在首次请求前收到一条持久的用户角色消息，列出每个 skill 的名称与有长度上限的描述；该消息告诉模型在着手任务前先用工具加载 skill，且绝不能仅凭摘要推断指令。
-- **加载工具。** 模型以精确的 skill 名称调用 `skill`，并收到完整指令正文以及规范的 `<skill_content>` 块中的资源指引；该结果作为普通工具历史保留。
+- **加载工具。** 模型以精确的 skill 名称调用 `skill`，并收到完整指令正文以及规范的 `<skill_content>` 块中的资源指引。用同一名称再调用并带上相对 `path`，会加载该 skill 目录 `resourceBase` 下的一个常规文件。该结果作为普通工具历史保留。
 - **用户显式调用。** 直接用户输入中的 `/name` token 若指名某个用户可调用 skill，会把该 skill 的指令注入当轮次，而无需模型自行加载。
 - **实时目录更新。** 后续成员关系、描述或可见性变化会追加完整的替换目录；删除全部 skill 时会追加空目录，停用较早的名称。
 
 ### 可观察的成功与失败
 
-加载列出的 skill 会返回其完整指令；无论加载来自工具还是用户的显式调用，模型看到的都是同一种规范形态。无效名称会报告 `Error: invalid skill name "<name>"`，未知名称会报告该 skill 未知或已不可用，被禁用模型调用的 skill 会报告其不可用于模型调用。只有不存在模型可调用 skill 且从未发布过目录时，目录才会被整体省略；此后的可见性丧失——`skill` 工具被隐藏或被同名作用域工具遮蔽——会改为追加空目录来停用旧名称，与删除全部 skill 时相同。
+加载列出的 skill 会返回其完整指令；无论加载来自工具还是用户的显式调用，模型看到的都是同一种规范形态。配套 `path` 返回同一包装，带 `path` 属性与 `<skill_file>` 正文。无效名称会报告 `Error: invalid skill name "<name>"`，未知名称会报告该 skill 未知或已不可用，被禁用模型调用的 skill 会报告其不可用于模型调用。配套路径为空、绝对、越界、缺失、不是常规文件、超过 `companionMaxBytes`、或指向没有目录 `resourceBase` 的 skill 时，会返回对应具体消息。只有不存在模型可调用 skill 且从未发布过目录时，目录才会被整体省略；此后的可见性丧失——`skill` 工具被隐藏或被同名作用域工具遮蔽——会改为追加空目录来停用旧名称，与删除全部 skill 时相同。
 
 -----
 
@@ -77,6 +78,7 @@ agent（智能体）可以在会话期间发现并加载 skill（技能）：在
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：工具注册、目录与手势 pre-step 监听器、渲染与 digest |
+| [`src/companion-path.ts`](src/companion-path.ts) | 配套文件路径的规范化与受约束读取 |
 | [`src/invariant.ts`](src/invariant.ts) | 不变式伴生插件 |
 
 ### 目录生命周期
@@ -101,6 +103,7 @@ agent（智能体）可以在会话期间发现并加载 skill（技能）：在
 - [生成工具目录](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-skill)——模型接收的精确 `skill` schema。
 - [skill 目录热刷新 Agent Note](../../../.agents/notes/implemented/feature/2026-07-27-skill-catalog-hot-refresh.zh.md)——持久初始目录与替换生命周期。
 - [用户显式 skill 调用 Agent Note](../../../.agents/notes/implemented/feature/2026-08-08-user-explicit-skill-invocation.zh.md)——`/name` 手势设计。
+- [Skill 配套路径 Agent Note](../../../.agents/notes/implemented/bug-fix/2026-08-31-skill-companion-path.zh.md)——可选 `path` 与 skill 根约束。
 
 -----
 
@@ -123,7 +126,7 @@ A skill is a reusable set of task-specific instructions. The following skills ar
 - `<name>`: <normalized-and-capped-description>
 </available_skills>
 
-If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
+If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded. A later `skill` call with the same name and a relative `path` loads one file under that skill's directory.
 A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.
 </system-reminder>
 ```
@@ -154,7 +157,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### 模型看到什么
 
-成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。
+成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。配套加载会增加 `path` 属性，并用 `<skill_file>` 代替 `<skill_instructions>`。
 
 ##### Skill 结果模板
 
@@ -170,6 +173,20 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 </skill_content>
 ```
 
+##### 配套结果模板
+
+```markdown
+<skill_content name="<escaped-name>" path="<escaped-relative-path>">
+<skill_resources>
+<resource-guidance>
+</skill_resources>
+
+<skill_file>
+<file-body>
+</skill_file>
+</skill_content>
+```
+
 ##### 提供方管理的资源指引
 
 ```markdown
@@ -181,7 +198,7 @@ Load referenced resources only as needed.
 
 ```markdown
 Base directory for this skill: <path>
-Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
+To load a file this skill names, call `skill` again with the same name and that relative path. Do not read or cat the path against the session workspace.
 ```
 
 ##### URL 资源指引
@@ -210,7 +227,7 @@ Load referenced resources only as needed.
 
 #### 模型看到什么
 
-无效或陈旧选择会精确返回 `Error: invalid skill name "<name>"`、`Error: skill "<name>" is unknown or no longer available` 或 `Error: skill "<name>" is not available for model invocation`。提供方抛出的查找文本取决于数据，并套用同一个 `Error: <message>` 包装层。
+无效或陈旧选择会精确返回 `Error: invalid skill name "<name>"`、`Error: skill "<name>" is unknown or no longer available` 或 `Error: skill "<name>" is not available for model invocation`。配套路径失败会点名空路径、非相对路径、缺失、非文件、超限、越界或非目录 resourceBase 这些情况。提供方抛出的查找文本取决于数据，并套用同一个 `Error: <message>` 包装层。
 
 #### Token 影响
 
@@ -243,7 +260,7 @@ Load referenced resources only as needed.
 
 - **目录省略 `whenToUse`、来源和提供方元数据**——路由只基于名称和有长度上限的描述；`whenToUse` 仍是提供方元数据，加载后的包装层也不渲染它。
 - **已加载指令正文没有大小上限**——提供方可返回足以占用大量下一步上下文的 skill；只有目录描述会被截断。
-- **资源是指引，而非附件**——工具报告基础目录/URL/不透明提示，但既不列举也不为模型获取引用文件。
+- **目录配套是单个受约束文件，不是列表**——带 `path` 的 `skill` 在 realpath 之后读取该 skill 目录 `resourceBase` 下的一个常规文件；它不枚举目录，不跟随指向目录外的符号链接或硬链接，也不获取 URL 或不透明资源。
 - **加载是一次性文本**——远程提供方缓慢或 skill 正文很大时，不提供部分内容、流式输出或缓存内容句柄。
 - **目录替换采用全量列表**——一个名称或描述发生变化，就会追加所有可见摘要；这样能显式停用陈旧名称，但 token 成本与目录大小成正比。
 - **正文不做版本化**——仅修改正文不会改变目录 digest，也不会通知模型；后续工具调用会读取提供方的当前内容，而先前工具结果仍是历史事实。

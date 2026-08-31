@@ -333,10 +333,12 @@ interface ToolArgsMap {
     /** The message to deliver to the subagent. */
     message: string;
   } & Record<string, JsonValue>;
-  /** Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. */
+  /** Load the full instructions for an available skill, or one file under that skill directory. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. Pass `path` only for a referenced companion file. */
   skill: {
     /** The exact skill name from the available skills list. */
     name: string;
+    /** Relative file under the skill directory (for example `references/notes.md`). Omit to load SKILL.md. Rejected when it escapes that directory, is not a regular file, or the skill has no directory resource base. */
+    path?: string;
   } & Record<string, JsonValue>;
   /** Custom editing tool for viewing, creating and editing files * State is persistent across command calls and discussions with the user * If `path` is a file, `view` displays the result of applying `cat -n`. If `path` is a directory, `view` lists non-hidden files and directories up to 2 levels deep * The `create` command cannot be used if the specified `path` already exists as a file * If a `command` generates a long output, it will be truncated and marked with `<response clipped>` * A null placeholder for a parameter unused by the selected command is treated as omitted. Required parameters still need values; omit `str_replace.new_str` rather than setting it to null when deleting a match Notes for using the `str_replace` command: * The `old_str` parameter should match EXACTLY one or more consecutive lines from the original file. Be mindful of whitespaces! * If the `old_str` parameter is not unique in the file, the replacement will not be performed. Make sure to include enough context in `old_str` to make it unique * The `new_str` parameter should contain the edited lines that should replace the `old_str` */
   str_replace_editor: {

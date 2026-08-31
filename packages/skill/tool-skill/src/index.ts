@@ -20,6 +20,7 @@ import {
   type SkillInvocationSource,
   type SkillSummary,
 } from '@deepseek-ai/dsh-skill'
+import { DEFAULT_COMPANION_MAX_BYTES, normalizeCompanionPath, readSkillCompanion } from './companion-path.ts'
 
 export const name = 'tool-skill'
 export const inject = ['agents', 'tools', 'skills']
@@ -61,11 +62,14 @@ function catalogSourceEntries(
 export interface Config {
   /** Maximum normalized description length rendered in the session catalog; minimum 3. */
   catalogDescriptionMaxLength?: number
+  /** Maximum UTF-8 byte length of one companion file; minimum 1. */
+  companionMaxBytes?: number
 }
 
 /** Validate and default the model-facing skill catalog configuration. */
 export const Config: z<Config> = z.object({
   catalogDescriptionMaxLength: z.number().default(DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH),
+  companionMaxBytes: z.number().default(DEFAULT_COMPANION_MAX_BYTES),
 })
 
 /**
@@ -76,13 +80,16 @@ export const Config: z<Config> = z.object({
  */
 export function apply(ctx: Context, config: Config = {}): void {
   const catalogDescriptionMaxLength = config.catalogDescriptionMaxLength ?? DEFAULT_CATALOG_DESCRIPTION_MAX_LENGTH
+  const companionMaxBytes = config.companionMaxBytes ?? DEFAULT_COMPANION_MAX_BYTES
   assertPositiveInteger('catalogDescriptionMaxLength', catalogDescriptionMaxLength, 3)
+  assertPositiveInteger('companionMaxBytes', companionMaxBytes)
 
   const skillTool = defineTool({
     name: 'skill',
-    description: 'Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill.',
+    description: 'Load the full instructions for an available skill, or one file under that skill directory. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. Pass `path` only for a referenced companion file.',
     parameters: {
       name: { type: 'string', required: true, description: 'The exact skill name from the available skills list.' },
+      path: { type: 'string', description: 'Relative file under the skill directory (for example `references/notes.md`). Omit to load SKILL.md. Rejected when it escapes that directory, is not a regular file, or the skill has no directory resource base.' },
     },
     output: {
       schema: {
@@ -119,15 +126,26 @@ export function apply(ctx: Context, config: Config = {}): void {
               },
             ],
           },
+          path: { type: 'string' },
           content: { type: 'string', required: true },
         },
       },
-      render: (_args, value) => [{ type: 'text', text: renderSkillContent(value) }],
+      render: (_args, value) => [{
+        type: 'text',
+        text: renderSkillContent({
+          name: value.name,
+          provider: value.provider,
+          resourceBase: value.resourceBase,
+          content: value.content,
+          companionPath: value.path,
+        }),
+      }],
     },
     async execute(args, exec) {
       if (!isSkillName(args.name)) {
         throw new Error(`invalid skill name "${args.name}"`)
       }
+      const companionPath = args.path === undefined ? undefined : normalizeCompanionPath(args.path)
       // The agent is its own scope key, so the lookup resolves the layered
       // registry exactly as this agent's composition sees it.
       const lookup = { cwd: exec.agent?.session.header.cwd, signal: exec.signal, scope: exec.agent }
@@ -145,6 +163,20 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (!isModelInvocable(skill)) {
         throw new Error(`skill "${args.name}" is not available for model invocation`)
       }
+      if (companionPath !== undefined) {
+        const base = skill.resourceBase
+        if (base?.kind !== 'directory') {
+          throw new Error(`skill "${args.name}" has no directory resource base; companion files cannot be loaded`)
+        }
+        const content = await readSkillCompanion(base.path, companionPath, companionMaxBytes, exec.signal)
+        return {
+          name: skill.name,
+          provider: skill.provider,
+          resourceBase: { ...base },
+          path: companionPath,
+          content,
+        }
+      }
       return {
         name: skill.name,
         provider: skill.provider,
@@ -155,7 +187,12 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
     },
     presentCall(args) {
-      return { card: 'generic', title: `Load skill ${args.name}`, kind: 'read', rawInput: args.name }
+      return {
+        card: 'generic',
+        title: args.path === undefined ? `Load skill ${args.name}` : `Load skill ${args.name} ${args.path}`,
+        kind: 'read',
+        rawInput: args.path === undefined ? args.name : `${args.name}:${args.path}`,
+      }
     },
   })
   ctx.tools.register(skillTool)
@@ -263,7 +300,7 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries']): UserMessa
         ...renderCatalogEntries(entries),
         '</available_skills>',
         '',
-        "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+        "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded. A later `skill` call with the same name and a relative `path` loads one file under that skill's directory.",
         'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
         '</system-reminder>',
       ].join('\n'),
@@ -283,7 +320,7 @@ function renderCatalogUpdate(entries: SkillCatalogSource['entries']): UserMessag
       'A user may still invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool for it.',
     ]
     : [
-      'Use only names in this replacement catalog. If the user names a listed skill, or the task clearly matches its description, call the `skill` tool with the exact name before acting.',
+      'Use only names in this replacement catalog. If the user names a listed skill, or the task clearly matches its description, call the `skill` tool with the exact name before acting. A later `skill` call with the same name and a relative `path` loads one file under that skill\'s directory.',
       'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
     ]
   return createUserMessage({

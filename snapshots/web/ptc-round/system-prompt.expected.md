@@ -196,10 +196,12 @@ interface ToolArgsMap {
     /** The message to deliver to the subagent. */
     message: string;
   } & Record<string, JsonValue>;
-  /** Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. */
+  /** Load the full instructions for an available skill, or one file under that skill directory. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. Pass `path` only for a referenced companion file. */
   skill: {
     /** The exact skill name from the available skills list. */
     name: string;
+    /** Relative file under the skill directory (for example `references/notes.md`). Omit to load SKILL.md. Rejected when it escapes that directory, is not a regular file, or the skill has no directory resource base. */
+    path?: string;
   } & Record<string, JsonValue>;
   /** Delegate a self-contained task to a subagent (a separate agent that works in its own context) to offload focused, independent work — research, a scoped implementation, an analysis — so it does not consume this conversation's context. The subagent returns its result, not its intermediate steps. Give it a complete, standalone prompt: it does not see this conversation. This tool runs in the background by default, immediately returns a durable subagent id, and keeps the child conversation available for later turns. When that run settles, the runtime sends the parent a notice containing its outcome and any final assistant message; `send_message` starts a later turn in the same child conversation. Set `run_in_background: false` only when your next action depends on receiving the result. */
   subagent: {

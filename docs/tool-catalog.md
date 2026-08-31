@@ -1279,7 +1279,7 @@ A fixed foreground workflow starts one fresh structured child per round; the mod
 
 ### `skill`
 
-Load the full instructions for an available skill. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill.
+Load the full instructions for an available skill, or one file under that skill directory. Call this with the exact skill name from the session skill catalog before acting on a task that names or clearly matches that skill. Pass `path` only for a referenced companion file.
 
 ```json
 {
@@ -1288,6 +1288,10 @@ Load the full instructions for an available skill. Call this with the exact skil
     "name": {
       "type": "string",
       "description": "The exact skill name from the available skills list."
+    },
+    "path": {
+      "type": "string",
+      "description": "Relative file under the skill directory (for example `references/notes.md`). Omit to load SKILL.md. Rejected when it escapes that directory, is not a regular file, or the skill has no directory resource base."
     }
   },
   "required": [

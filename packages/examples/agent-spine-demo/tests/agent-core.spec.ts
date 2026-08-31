@@ -564,7 +564,7 @@ describe('dsh-agent-spine-demo bundle', () => {
         - \`hot-skill\`: Hot-added skill
         </available_skills>
 
-        If the user names a skill, or the task clearly matches a skill's description, call the \`skill\` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
+        If the user names a skill, or the task clearly matches a skill's description, call the \`skill\` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded. A later \`skill\` call with the same name and a relative \`path\` loads one file under that skill's directory.
         A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the \`skill\` tool again for that skill.
         </system-reminder>",
             "type": "user/message",
@@ -575,7 +575,7 @@ describe('dsh-agent-spine-demo bundle', () => {
             "text": "<skill_content name="hot-skill">
         <skill_resources>
         Base directory for this skill: {{cwd}}/.agents/skills/hot-skill
-        Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
+        To load a file this skill names, call \`skill\` again with the same name and that relative path. Do not read or cat the path against the session workspace.
         </skill_resources>
 
         <skill_instructions>

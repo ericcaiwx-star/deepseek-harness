@@ -1055,7 +1055,7 @@ describe('renderSkillContent', () => {
       '<skill_content name="demo-skill">',
       '<skill_resources>',
       'Base directory for this skill: /tmp/demo',
-      'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
+      'To load a file this skill names, call `skill` again with the same name and that relative path. Do not read or cat the path against the session workspace.',
       '</skill_resources>',
       '',
       '<skill_instructions>',
@@ -1102,6 +1102,34 @@ describe('renderSkillContent', () => {
     })
     expect(text).toContain('<skill_content name="x&quot;&amp;&lt;y">')
     expect(text).toContain('Keep </skill_content> and <tags> as-is.')
+  })
+
+  it('does not treat an on-disk SKILL.md path as a companion path', () => {
+    const loaded = {
+      name: 'demo-skill',
+      provider: 'filesystem',
+      resourceBase: { kind: 'directory' as const, path: '/tmp/demo' },
+      path: '/tmp/demo/SKILL.md',
+      content: 'Body.',
+    }
+    const text = renderSkillContent(loaded)
+    expect(text).toContain('<skill_content name="demo-skill">')
+    expect(text).toContain('<skill_instructions>\nBody.\n</skill_instructions>')
+    expect(text).not.toContain('skill_file')
+    expect(text).not.toContain('/tmp/demo/SKILL.md')
+  })
+
+  it('renders a companion file with path attribute and skill_file body', () => {
+    const companion = renderSkillContent({
+      name: 'demo-skill',
+      provider: 'memory',
+      resourceBase: { kind: 'directory', path: '/tmp/demo' },
+      companionPath: 'references/notes.md',
+      content: 'Companion body.',
+    })
+    expect(companion).toContain('<skill_content name="demo-skill" path="references/notes.md">')
+    expect(companion).toContain('<skill_file>\nCompanion body.\n</skill_file>')
+    expect(companion).not.toContain('<skill_instructions>')
   })
 })
 

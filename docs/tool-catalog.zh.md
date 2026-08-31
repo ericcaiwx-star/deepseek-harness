@@ -1285,7 +1285,7 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ### `skill`
 
-加载可用 skill（技能）的完整说明。在执行点名某项 skill 或与其明确匹配的任务前，请使用会话 skill 目录中的确切名称调用此工具。
+加载可用 skill（技能）的完整说明，或该 skill 目录下的单个文件。在执行点名某项 skill 或与其明确匹配的任务前，请使用会话 skill 目录中的确切名称调用此工具。仅在加载引用的配套文件时传入 `path`。
 
 ```json
 {
@@ -1294,6 +1294,10 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
     "name": {
       "type": "string",
       "description": "The exact skill name from the available skills list."
+    },
+    "path": {
+      "type": "string",
+      "description": "Relative file under the skill directory (for example `references/notes.md`). Omit to load SKILL.md. Rejected when it escapes that directory, is not a regular file, or the skill has no directory resource base."
     }
   },
   "required": [
